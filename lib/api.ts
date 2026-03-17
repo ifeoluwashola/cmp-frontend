@@ -65,6 +65,7 @@ export async function connectEnvironment(payload: {
   provider: string; 
   auth_type: string; 
   role_arn?: string; 
+  provisioning_role_arn?: string;
   regions?: string[] 
 }) {
   return fetchApi("/api/v1/environments", {

@@ -25,3 +25,17 @@ export interface Deployment {
   job_id: string;
   created_at: string;
 }
+
+export interface Environment {
+  id: string;
+  organization_id: string;
+  name: string;
+  provider: string;
+  auth_type: string;
+  role_arn?: string;
+  provisioning_role_arn?: string;
+  regions: string[];
+  connection_status: string;
+  created_at: string;
+  updated_at: string;
+}

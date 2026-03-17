@@ -16,6 +16,7 @@ export function CloudConnectionCard({ onSuccess }: Props) {
   const [provider, setProvider] = useState("aws");
   const [authType, setAuthType] = useState("iam_cross_account_role");
   const [roleArn, setRoleArn] = useState("");
+  const [provisioningRoleArn, setProvisioningRoleArn] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,8 +32,9 @@ export function CloudConnectionCard({ onSuccess }: Props) {
         auth_type: authType,
       };
       
-      if (authType === "iam_cross_account_role" && roleArn.trim() !== "") {
-        payload.role_arn = roleArn.trim();
+      if (authType === "iam_cross_account_role") {
+        if (roleArn.trim() !== "") payload.role_arn = roleArn.trim();
+        if (provisioningRoleArn.trim() !== "") payload.provisioning_role_arn = provisioningRoleArn.trim();
       }
 
       await connectEnvironment(payload);
@@ -96,19 +98,34 @@ export function CloudConnectionCard({ onSuccess }: Props) {
           </div>
 
           {authType === "iam_cross_account_role" && (
-            <div className="space-y-2">
-              <Label htmlFor="roleArn" className="font-semibold">
-                {provider === "aws" ? "AWS Role ARN" : "Role/Identity ARN"}
-              </Label>
-              <Input
-                id="roleArn"
-                placeholder={provider === "aws" ? "arn:aws:iam::123456789012:role/CMP-AuditorRole" : "Enter role identifier"}
-                value={roleArn}
-                onChange={(e) => setRoleArn(e.target.value)}
-                required
-              />
-              <p className="text-xs text-gray-400">Ensure this role has the necessary Auditor policies attached.</p>
-            </div>
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="roleArn" className="font-semibold">
+                  Audit Role ARN (Read-Only & Billing)
+                </Label>
+                <Input
+                  id="roleArn"
+                  placeholder={provider === "aws" ? "arn:aws:iam::123456789012:role/CMP-AuditorRole" : "Enter auditor role identifier"}
+                  value={roleArn}
+                  onChange={(e) => setRoleArn(e.target.value)}
+                  required
+                />
+                <p className="text-xs text-gray-400">Ensure this role has the necessary Auditor policies attached.</p>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="provisioningRoleArn" className="font-semibold">
+                  Provisioning Role ARN (Infrastructure Deployment)
+                </Label>
+                <Input
+                  id="provisioningRoleArn"
+                  placeholder={provider === "aws" ? "arn:aws:iam::123456789012:role/CMP-ProvisioningRole" : "Enter provisioning role identifier"}
+                  value={provisioningRoleArn}
+                  onChange={(e) => setProvisioningRoleArn(e.target.value)}
+                />
+                <p className="text-xs text-gray-400">Optional. Extends permission for centralized infrastructure staging & deployment.</p>
+              </div>
+            </>
           )}
           
           {error && <div className="text-sm text-red-600 bg-red-50 p-3 rounded">{error}</div>}
