@@ -1,0 +1,124 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { connectEnvironment } from "@/lib/api";
+
+interface Props {
+  onSuccess: () => void;
+}
+
+export function CloudConnectionCard({ onSuccess }: Props) {
+  const [name, setName] = useState("");
+  const [provider, setProvider] = useState("aws");
+  const [authType, setAuthType] = useState("iam_cross_account_role");
+  const [roleArn, setRoleArn] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setError("");
+
+    try {
+      const payload: any = {
+        name,
+        provider,
+        auth_type: authType,
+      };
+      
+      if (authType === "iam_cross_account_role" && roleArn.trim() !== "") {
+        payload.role_arn = roleArn.trim();
+      }
+
+      await connectEnvironment(payload);
+      onSuccess();
+    } catch (err: any) {
+      setError(err.message || "Failed to connect environment");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <Card className="w-full max-w-lg mx-auto mt-12 shadow-sm">
+      <CardHeader>
+        <CardTitle className="text-2xl font-bold">Connect your AWS Account</CardTitle>
+        <CardDescription className="text-gray-500 mt-2">
+          To audit your infrastructure, CMP requires read-only access to your AWS account. 
+          Please provide an IAM Role ARN that trusts our auditor service.
+        </CardDescription>
+      </CardHeader>
+      <form onSubmit={handleSubmit}>
+        <CardContent className="space-y-6">
+          <div className="space-y-2">
+            <Label htmlFor="envName" className="font-semibold">Environment Name</Label>
+            <Input
+              id="envName"
+              placeholder="e.g., Production, Staging, QA"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+            <p className="text-xs text-gray-400">A memorable name to identify this account in your dashboard.</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="provider" className="font-semibold">Cloud Provider</Label>
+            <select
+              id="provider"
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
+            >
+              <option value="aws">AWS</option>
+              <option value="gcp">Google Cloud Platform</option>
+              <option value="azure">Microsoft Azure</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="authType" className="font-semibold">Authentication Type</Label>
+            <select
+              id="authType"
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              value={authType}
+              onChange={(e) => setAuthType(e.target.value)}
+            >
+              <option value="iam_cross_account_role">IAM Cross Account Role</option>
+              <option value="oidc">OIDC</option>
+              <option value="service_account_key">Service Account Key</option>
+            </select>
+          </div>
+
+          {authType === "iam_cross_account_role" && (
+            <div className="space-y-2">
+              <Label htmlFor="roleArn" className="font-semibold">
+                {provider === "aws" ? "AWS Role ARN" : "Role/Identity ARN"}
+              </Label>
+              <Input
+                id="roleArn"
+                placeholder={provider === "aws" ? "arn:aws:iam::123456789012:role/CMP-AuditorRole" : "Enter role identifier"}
+                value={roleArn}
+                onChange={(e) => setRoleArn(e.target.value)}
+                required
+              />
+              <p className="text-xs text-gray-400">Ensure this role has the necessary Auditor policies attached.</p>
+            </div>
+          )}
+          
+          {error && <div className="text-sm text-red-600 bg-red-50 p-3 rounded">{error}</div>}
+        </CardContent>
+        <CardFooter>
+          <Button type="submit" className="w-full" disabled={isLoading}>
+            {isLoading ? "Connecting..." : "Connect Environment"}
+          </Button>
+        </CardFooter>
+      </form>
+    </Card>
+  );
+}
