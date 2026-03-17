@@ -16,3 +16,12 @@ export interface CostSummary {
     total_amount: string;
     currency: string;
 }
+
+export interface Deployment {
+  id: string;
+  environment_id: string;
+  module_name: string;
+  status: string;
+  job_id: string;
+  created_at: string;
+}

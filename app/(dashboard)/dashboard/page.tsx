@@ -3,14 +3,18 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { CloudConnectionCard } from "@/components/CloudConnectionCard";
-import { getEnvironments, getInfrastructure, getCostSummary } from "@/lib/api";
-import { InfrastructureResource, CostSummary } from "@/types";
+import { getEnvironments, getInfrastructure, getCostSummary, getDeployments, triggerDeployment } from "@/lib/api";
+import { InfrastructureResource, CostSummary, Deployment } from "@/types";
 
 export default function DashboardPage() {
   const [environments, setEnvironments] = useState<any[]>([]);
   const [infrastructure, setInfrastructure] = useState<InfrastructureResource[]>([]);
   const [costs, setCosts] = useState<CostSummary[]>([]);
+  const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [isLoadingEnv, setIsLoadingEnv] = useState(true);
   const [isLoadingData, setIsLoadingData] = useState(false);
 
@@ -22,7 +26,7 @@ export default function DashboardPage() {
       setEnvironments(envList);
       
       if (envList.length > 0) {
-        fetchDashboardData();
+        fetchDashboardData(envList[0].id);
       }
     } catch (err) {
       console.error("Failed to fetch environments:", err);
@@ -32,16 +36,18 @@ export default function DashboardPage() {
     }
   };
 
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (activeEnvId: string) => {
     try {
       setIsLoadingData(true);
-      const [infraData, costData] = await Promise.all([
+      const [infraData, costData, depData] = await Promise.all([
         getInfrastructure(),
-        getCostSummary()
+        getCostSummary(),
+        getDeployments(activeEnvId)
       ]);
       
       setInfrastructure(Array.isArray(infraData) ? infraData : infraData.data || []);
       setCosts(Array.isArray(costData) ? costData : costData.data || []);
+      setDeployments(Array.isArray(depData) ? depData : depData.data || []);
     } catch (err) {
       console.error("Failed to fetch dashboard metrics:", err);
     } finally {
@@ -52,6 +58,20 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchEnvironments();
   }, []);
+
+  const handleDeployVPC = async () => {
+    if (environments.length === 0) return;
+    try {
+      await triggerDeployment({
+        environment_id: environments[0].id,
+        module_name: "base-vpc"
+      });
+      // Refresh deployment list
+      fetchDashboardData(environments[0].id);
+    } catch (err) {
+      console.error("Failed to trigger base-vpc deployment:", err);
+    }
+  };
 
   if (isLoadingEnv) {
     return (
@@ -78,7 +98,7 @@ export default function DashboardPage() {
 
   // Render the standard dashboard once an environment exists
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row justify-between sm:items-center space-y-4 sm:space-y-0">
         <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
         <div className="text-sm font-medium bg-blue-50 text-blue-700 px-4 py-2 rounded-full border border-blue-200">
@@ -91,19 +111,25 @@ export default function DashboardPage() {
           <p className="text-gray-500 animate-pulse">Loading latest telemetry...</p>
         </div>
       ) : (
-        <>
+        <Tabs defaultValue="overview" className="space-y-6">
+          <TabsList className="bg-gray-100/80 p-1">
+            <TabsTrigger value="overview" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">Overview</TabsTrigger>
+            <TabsTrigger value="deployments" className="data-[state=active]:bg-white data-[state=active]:shadow-sm">Deployments</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview" className="space-y-8">
           {/* Top Section: FinOps Cards */}
           <div>
             <h2 className="text-xl font-semibold mb-4">Cost Summary</h2>
             {costs.length > 0 ? (
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {costs.map((cost, idx) => (
-                  <Card key={idx} className="shadow-sm border border-gray-100">
+                  <Card key={idx} className="shadow-sm border-border/50">
                     <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                       <CardTitle className="text-sm font-medium text-gray-500 capitalize">{cost.service_category}</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <div className="text-2xl font-bold">
+                      <div className="text-3xl font-bold tracking-tight">
                         {cost.currency === "USD" ? "$" : cost.currency}
                         {parseFloat(cost.total_amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </div>
@@ -121,7 +147,7 @@ export default function DashboardPage() {
           {/* Bottom Section: Inventory Table */}
           <div>
             <h2 className="text-xl font-semibold mb-4">Infrastructure Inventory</h2>
-            <div className="rounded-md border shadow-sm bg-white overflow-hidden">
+            <div className="rounded-md border border-border/50 shadow-sm bg-card overflow-hidden">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-gray-50">
@@ -164,10 +190,84 @@ export default function DashboardPage() {
               </Table>
             </div>
           </div>
-        </>
+          </TabsContent>
+
+          <TabsContent value="deployments" className="space-y-6">
+            <Card className="shadow-sm border-border/50">
+              <CardHeader>
+                <CardTitle>Provision Infrastructure</CardTitle>
+                <p className="text-sm text-gray-500">Deploy standardized infrastructure modules entirely managed by CMP into your cloud environment natively.</p>
+              </CardHeader>
+              <CardContent>
+                <Button onClick={handleDeployVPC} className="bg-primary text-white hover:bg-primary/90">
+                  Deploy Base AWS Network (VPC)
+                </Button>
+              </CardContent>
+            </Card>
+
+            <div>
+              <h2 className="text-xl font-semibold mb-4">Deployment History</h2>
+              <div className="rounded-md border border-border/50 shadow-sm bg-card overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-gray-50">
+                      <TableHead>Module</TableHead>
+                      <TableHead>Job ID</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {deployments.length > 0 ? (
+                      deployments.map((dep) => (
+                        <TableRow key={dep.id}>
+                          <TableCell className="font-medium text-sm">{dep.module_name}</TableCell>
+                          <TableCell className="font-mono text-xs text-gray-500">{dep.job_id}</TableCell>
+                          <TableCell className="text-sm text-gray-500">
+                            {new Date(dep.created_at).toLocaleString()}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={deploymentStatusColor(dep.status)}>
+                              {dep.status}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={4} className="h-24 text-center text-gray-500">
+                          No deployments found. Trigger your first module to provision cloud infrastructure.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );
+}
+
+function deploymentStatusColor(status: string) {
+  switch (status.toLowerCase()) {
+    case "success":
+    case "completed":
+      return "bg-green-100 text-green-800 border-green-200";
+    case "failed":
+    case "error":
+      return "bg-red-100 text-red-800 border-red-200";
+    case "running":
+    case "in_progress":
+      return "bg-yellow-100 text-yellow-800 border-yellow-200";
+    case "queued":
+    case "pending":
+      return "bg-blue-100 text-blue-800 border-blue-200";
+    default:
+      return "bg-gray-100 text-gray-800 border-gray-200";
+  }
 }
 
 function defaultStatusColor(status: string) {

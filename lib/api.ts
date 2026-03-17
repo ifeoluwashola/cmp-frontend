@@ -79,3 +79,14 @@ export async function getInfrastructure() {
 export async function getCostSummary() {
   return fetchApi("/api/v1/costs/summary", { method: "GET" });
 }
+
+export async function getDeployments(envId: string) {
+  return fetchApi(`/api/v1/deployments?env_id=${envId}`, { method: "GET" });
+}
+
+export async function triggerDeployment(payload: { environment_id: string, module_name: string }) {
+  return fetchApi("/api/v1/deployments", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
