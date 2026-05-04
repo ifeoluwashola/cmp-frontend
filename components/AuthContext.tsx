@@ -1,46 +1,64 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { fetchApi } from "@/lib/api";
+import { fetchApi, getProfile, logoutApi } from "@/lib/api";
 
 interface User {
   id: string;
   email: string;
+  organizationId: string;
   organizationName?: string;
 }
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (organizationName: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    // Read JWT from localStorage on initial load
-    const storedToken = localStorage.getItem("token");
-    const storedUser = localStorage.getItem("user");
-    if (storedToken && storedUser) {
-      setToken(storedToken);
-      try {
-        setUser(JSON.parse(storedUser));
-      } catch(e) {
-        setUser({ id: "1", email: "user@example.com" });
-      }
-    } else if (storedToken) {
-      setToken(storedToken);
-      setUser({ id: "1", email: "user@example.com" });
+  const logout = async () => {
+    try {
+      await logoutApi();
+    } catch (e) {
+      console.error("Logout failed:", e);
+    } finally {
+      setUser(null);
+      localStorage.removeItem("user");
     }
-    setIsLoading(false);
+  };
+
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        // Cookies are sent automatically with this request
+        const data = await getProfile();
+        const userData: User = {
+          id: data.user.id,
+          email: data.user.email,
+          organizationId: data.organization.id,
+          organizationName: data.organization.name
+        };
+        
+        setUser(userData);
+        localStorage.setItem("user", JSON.stringify(userData));
+      } catch (err: any) {
+        // If we get an error, the session is likely invalid
+        setUser(null);
+        localStorage.removeItem("user");
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    initAuth();
   }, []);
 
   const login = async (email: string, password: string) => {
@@ -49,19 +67,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email, password }),
     });
 
-    if (data.token) {
-      const userData = {
-        id: data.user?.id || "1",
-        email: data.user?.email || email,
-        organizationName: data.organization?.name
-      };
-      
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(userData));
-      
-      setToken(data.token);
-      setUser(userData);
-    }
+    const userData: User = {
+      id: data.user?.id,
+      email: data.user?.email || email,
+      organizationId: data.organization?.id,
+      organizationName: data.organization?.name
+    };
+    
+    localStorage.setItem("user", JSON.stringify(userData));
+    setUser(userData);
   };
 
   const register = async (organizationName: string, email: string, password: string) => {
@@ -74,34 +88,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }),
     });
 
-    // If API auto-logs in the user after registration
-    if (data.token) {
-      const userData = {
-        id: data.user?.id || "1",
-        email: data.user?.email || email,
-        organizationName: data.organization?.name
-      };
-      
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(userData));
-      
-      setToken(data.token);
-      setUser(userData);
-    } else {
-      // If API requires a login after registration
-      await login(email, password);
-    }
-  };
-
-  const logout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    setToken(null);
-    setUser(null);
+    // If API requires a login after registration
+    await login(email, password);
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

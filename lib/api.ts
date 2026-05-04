@@ -12,21 +12,37 @@ export class APIError extends Error {
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true, // Allow browser to send/receive HttpOnly cookies
   headers: {
     "Content-Type": "application/json",
-    "ngrok-skip-browser-warning": "69420", // Bypass ngrok free tier browser warning
+    "ngrok-skip-browser-warning": "69420",
   },
 });
 
-apiClient.interceptors.request.use((config) => {
-  if (typeof window !== "undefined") {
-    const token = localStorage.getItem("token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+// Remove request interceptor that used localStorage
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config;
+    // If the error is 401 and we haven't tried to refresh yet
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+      try {
+        // Attempt to refresh the session
+        await axios.post(`${API_BASE_URL}/refresh`, {}, { 
+          withCredentials: true,
+          headers: { "ngrok-skip-browser-warning": "69420" }
+        });
+        // If refresh succeeds, retry the original request
+        return apiClient(originalRequest);
+      } catch (refreshError) {
+        // Refresh failed, user needs to log in again
+        return Promise.reject(refreshError);
+      }
     }
+    return Promise.reject(error);
   }
-  return config;
-});
+);
 
 // Preserving the fetchApi signature for the rest of the app to consume transparently
 export async function fetchApi(endpoint: string, options: any = {}) {
@@ -74,12 +90,19 @@ export async function connectEnvironment(payload: {
   });
 }
 
-export async function getInfrastructure() {
-  return fetchApi("/api/v1/infrastructure", { method: "GET" });
+export async function updateEnvironmentRole(envId: string, provisioningRoleArn: string) {
+  return fetchApi(`/api/v1/environments/${envId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ provisioning_role_arn: provisioningRoleArn }),
+  });
 }
 
-export async function getCostSummary() {
-  return fetchApi("/api/v1/costs/summary", { method: "GET" });
+export async function getInfrastructure(envId: string) {
+  return fetchApi(`/api/v1/infrastructure?env_id=${envId}`, { method: "GET" });
+}
+
+export async function getCostSummary(envId: string) {
+  return fetchApi(`/api/v1/costs/summary?env_id=${envId}`, { method: "GET" });
 }
 
 export async function getDeployments(envId: string) {
@@ -91,4 +114,12 @@ export async function triggerDeployment(payload: { environment_id: string, modul
     method: "POST",
     body: JSON.stringify(payload)
   });
+}
+
+export async function getProfile() {
+  return fetchApi("/api/v1/me", { method: "GET" });
+}
+
+export async function logoutApi() {
+  return fetchApi("/logout", { method: "POST" });
 }

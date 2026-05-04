@@ -7,8 +7,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CloudConnectionCard } from "@/components/CloudConnectionCard";
-import { getEnvironments, getInfrastructure, getCostSummary, getDeployments, triggerDeployment } from "@/lib/api";
+import { getEnvironments, getInfrastructure, getCostSummary, getDeployments, triggerDeployment, updateEnvironmentRole } from "@/lib/api";
 import { InfrastructureResource, CostSummary, Deployment } from "@/types";
+import { RefreshCw } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export default function DashboardPage() {
   const [environments, setEnvironments] = useState<any[]>([]);
@@ -17,8 +28,13 @@ export default function DashboardPage() {
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [isLoadingEnv, setIsLoadingEnv] = useState(true);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [activeEnvId, setActiveEnvId] = useState<string | null>(null);
+  const [isAddEnvOpen, setIsAddEnvOpen] = useState(false);
+  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
+  const [newProvRole, setNewProvRole] = useState("");
+  const [isUpgrading, setIsUpgrading] = useState(false);
 
-  const fetchEnvironments = async () => {
+  const fetchEnvironments = async (forceEnvId?: string) => {
     try {
       setIsLoadingEnv(true);
       const data = await getEnvironments();
@@ -26,7 +42,9 @@ export default function DashboardPage() {
       setEnvironments(envList);
       
       if (envList.length > 0) {
-        fetchDashboardData(envList[0].id);
+        const nextEnvId = forceEnvId || activeEnvId || envList[0].id;
+        setActiveEnvId(nextEnvId);
+        fetchDashboardData(nextEnvId);
       }
     } catch (err) {
       console.error("Failed to fetch environments:", err);
@@ -40,8 +58,8 @@ export default function DashboardPage() {
     try {
       setIsLoadingData(true);
       const [infraData, costData, depData] = await Promise.all([
-        getInfrastructure(),
-        getCostSummary(),
+        getInfrastructure(activeEnvId),
+        getCostSummary(activeEnvId),
         getDeployments(activeEnvId)
       ]);
       
@@ -60,18 +78,34 @@ export default function DashboardPage() {
   }, []);
 
   const handleDeployVPC = async () => {
-    if (environments.length === 0) return;
+    if (!activeEnvId) return;
     try {
       await triggerDeployment({
-        environment_id: environments[0].id,
+        environment_id: activeEnvId,
         module_name: "base-vpc"
       });
-      // Refresh deployment list
-      fetchDashboardData(environments[0].id);
+      fetchDashboardData(activeEnvId);
     } catch (err) {
       console.error("Failed to trigger base-vpc deployment:", err);
     }
   };
+
+  const handleUpgradeRole = async () => {
+    if (!activeEnvId || !newProvRole) return;
+    setIsUpgrading(true);
+    try {
+      await updateEnvironmentRole(activeEnvId, newProvRole);
+      setIsUpgradeOpen(false);
+      setNewProvRole("");
+      await fetchEnvironments(activeEnvId);
+    } catch (err) {
+      console.error("Failed to upgrade environment:", err);
+    } finally {
+      setIsUpgrading(false);
+    }
+  };
+
+  const activeEnv = environments.find(e => e.id === activeEnvId);
 
   if (isLoadingEnv) {
     return (
@@ -99,12 +133,101 @@ export default function DashboardPage() {
   // Render the standard dashboard once an environment exists
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center space-y-4 sm:space-y-0">
-        <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
-        <div className="text-sm font-medium bg-blue-50 text-blue-700 px-4 py-2 rounded-full border border-blue-200">
-          Connected Environments: {environments.length}
+      <div className="flex flex-col sm:flex-row justify-between sm:items-start space-y-4 sm:space-y-0">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Dashboard Overview</h1>
+          <p className="text-gray-500 mt-1">Real-time infrastructure state and cost visibility.</p>
+        </div>
+        
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="flex items-center gap-2 bg-white border border-border/50 rounded-lg p-1 pr-3 shadow-sm">
+            <select 
+              className="bg-transparent text-sm font-medium focus:outline-none px-2 py-1"
+              value={activeEnvId || ""}
+              onChange={(e) => {
+                setActiveEnvId(e.target.value);
+                fetchDashboardData(e.target.value);
+              }}
+            >
+              {environments.map(env => (
+                <option key={env.id} value={env.id}>{env.name}</option>
+              ))}
+            </select>
+            
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 rounded-md"
+              onClick={() => activeEnvId && fetchDashboardData(activeEnvId)}
+              disabled={isLoadingData}
+              title="Refresh Data"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoadingData ? "animate-spin" : ""}`} />
+            </Button>
+
+            {activeEnv && !activeEnv.provisioning_role_arn && (
+              <Button 
+                variant="outline" 
+                size="sm" 
+                className="h-7 text-[10px] uppercase tracking-wider font-bold border-yellow-200 bg-yellow-50 text-yellow-700 hover:bg-yellow-100"
+                onClick={() => setIsUpgradeOpen(true)}
+              >
+                Unlock Deployments
+              </Button>
+            )}
+          </div>
+
+          <Dialog open={isAddEnvOpen} onOpenChange={setIsAddEnvOpen}>
+            <DialogTrigger render={<Button className="bg-primary text-white shadow-sm" />}>
+              Connect New Environment
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Add Cloud Environment</DialogTitle>
+                <DialogDescription>
+                  Register a new AWS, GCP, or Azure account to the CMP control plane.
+                </DialogDescription>
+              </DialogHeader>
+              <CloudConnectionCard onSuccess={() => {
+                setIsAddEnvOpen(false);
+                fetchEnvironments();
+              }} />
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
+
+      {/* Upgrade Role Dialog */}
+      <Dialog open={isUpgradeOpen} onOpenChange={setIsUpgradeOpen}>
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle>Enable Infrastructure Provisioning</DialogTitle>
+            <DialogDescription>
+              Add a Provisioning Role ARN to enable automated Terraform deployments for <strong>{activeEnv?.name}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="provRole" className="font-semibold text-sm">Provisioning Role ARN</Label>
+              <Input
+                id="provRole"
+                placeholder="arn:aws:iam::123456789012:role/CMP-ProvisioningRole"
+                value={newProvRole}
+                onChange={(e) => setNewProvRole(e.target.value)}
+              />
+              <p className="text-[10px] text-gray-400">
+                This role must have AdministratorAccess (or scoped permissions) and trust our deployment worker.
+              </p>
+            </div>
+          </div>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" onClick={() => setIsUpgradeOpen(false)}>Cancel</Button>
+            <Button onClick={handleUpgradeRole} disabled={isUpgrading || !newProvRole}>
+              {isUpgrading ? "Upgrading..." : "Enable Deployments"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {isLoadingData ? (
         <div className="flex justify-center py-12">
@@ -193,15 +316,26 @@ export default function DashboardPage() {
           </TabsContent>
 
           <TabsContent value="deployments" className="space-y-6">
-            <Card className="shadow-sm border-border/50">
-              <CardHeader>
-                <CardTitle>Provision Infrastructure</CardTitle>
-                <p className="text-sm text-gray-500">Deploy standardized infrastructure modules entirely managed by CMP into your cloud environment natively.</p>
+            <Card className="shadow-sm border-border/50 overflow-hidden">
+              <CardHeader className="bg-gray-50/50 border-b border-border/30">
+                <CardTitle className="text-lg">Provision Infrastructure</CardTitle>
+                <p className="text-sm text-gray-500">Deploy standardized infrastructure modules entirely managed by CMP.</p>
               </CardHeader>
-              <CardContent>
-                <Button onClick={handleDeployVPC} className="bg-primary text-white hover:bg-primary/90">
-                  Deploy Base AWS Network (VPC)
-                </Button>
+              <CardContent className="pt-6">
+                {activeEnv?.provisioning_role_arn ? (
+                  <Button onClick={handleDeployVPC} className="bg-primary text-white hover:bg-primary/90">
+                    Deploy Base AWS Network (VPC)
+                  </Button>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-4 text-center">
+                    <p className="text-sm text-gray-500 mb-4 italic">
+                      Deployment is locked for this environment. Add a provisioning role to enable Day-2 operations.
+                    </p>
+                    <Button variant="outline" onClick={() => setIsUpgradeOpen(true)}>
+                      Configure Provisioning Role
+                    </Button>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
