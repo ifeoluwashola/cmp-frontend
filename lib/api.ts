@@ -10,6 +10,16 @@ export class APIError extends Error {
   }
 }
 
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  tier: string;
+  is_platform_owner: boolean;
+  user_count: number;
+  environment_count: number;
+  created_at: string;
+}
+
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true, // Allow browser to send/receive HttpOnly cookies
@@ -122,4 +132,8 @@ export async function getProfile() {
 
 export async function logoutApi() {
   return fetchApi("/logout", { method: "POST" });
+}
+
+export async function getGlobalOrganizations(): Promise<OrganizationSummary[]> {
+  return fetchApi("/api/v1/admin/organizations", { method: "GET" });
 }

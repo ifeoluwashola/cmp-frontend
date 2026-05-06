@@ -6,10 +6,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SetupWizard } from "@/components/onboarding/SetupWizard";
 import { CloudConnectionCard } from "@/components/CloudConnectionCard";
+import { ManagedServicesHandoff } from "@/components/environments/ManagedServicesHandoff";
+import { useAuth } from "@/components/AuthContext";
 import { getEnvironments, getInfrastructure, getCostSummary, getDeployments, triggerDeployment, updateEnvironmentRole } from "@/lib/api";
 import { InfrastructureResource, CostSummary, Deployment } from "@/types";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -22,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 export default function DashboardPage() {
+  const { user } = useAuth();
   const [environments, setEnvironments] = useState<any[]>([]);
   const [infrastructure, setInfrastructure] = useState<InfrastructureResource[]>([]);
   const [costs, setCosts] = useState<CostSummary[]>([]);
@@ -30,9 +34,6 @@ export default function DashboardPage() {
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [activeEnvId, setActiveEnvId] = useState<string | null>(null);
   const [isAddEnvOpen, setIsAddEnvOpen] = useState(false);
-  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
-  const [newProvRole, setNewProvRole] = useState("");
-  const [isUpgrading, setIsUpgrading] = useState(false);
 
   const fetchEnvironments = async (forceEnvId?: string) => {
     try {
@@ -90,21 +91,6 @@ export default function DashboardPage() {
     }
   };
 
-  const handleUpgradeRole = async () => {
-    if (!activeEnvId || !newProvRole) return;
-    setIsUpgrading(true);
-    try {
-      await updateEnvironmentRole(activeEnvId, newProvRole);
-      setIsUpgradeOpen(false);
-      setNewProvRole("");
-      await fetchEnvironments(activeEnvId);
-    } catch (err) {
-      console.error("Failed to upgrade environment:", err);
-    } finally {
-      setIsUpgrading(false);
-    }
-  };
-
   const activeEnv = environments.find(e => e.id === activeEnvId);
 
   if (isLoadingEnv) {
@@ -117,17 +103,7 @@ export default function DashboardPage() {
 
   // If no environments exist, intercept the user and force them to connect one.
   if (environments.length === 0) {
-    return (
-      <div className="max-w-4xl mx-auto py-12">
-        <div className="text-center mb-12">
-          <h2 className="text-3xl font-bold tracking-tight text-gray-900">Welcome to CMP</h2>
-          <p className="mt-4 text-lg text-gray-500">
-            Let's get started by connecting your first cloud environment to enable infrastructure tracking.
-          </p>
-        </div>
-        <CloudConnectionCard onSuccess={fetchEnvironments} />
-      </div>
-    );
+    return <SetupWizard onSuccess={fetchEnvironments} />;
   }
 
   // Render the standard dashboard once an environment exists
@@ -164,17 +140,6 @@ export default function DashboardPage() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isLoadingData ? "animate-spin" : ""}`} />
             </Button>
-
-            {activeEnv && !activeEnv.provisioning_role_arn && (
-              <Button 
-                variant="outline" 
-                size="sm" 
-                className="h-7 text-[10px] uppercase tracking-wider font-bold border-yellow-200 bg-yellow-50 text-yellow-700 hover:bg-yellow-100"
-                onClick={() => setIsUpgradeOpen(true)}
-              >
-                Unlock Deployments
-              </Button>
-            )}
           </div>
 
           <Dialog open={isAddEnvOpen} onOpenChange={setIsAddEnvOpen}>
@@ -197,38 +162,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Upgrade Role Dialog */}
-      <Dialog open={isUpgradeOpen} onOpenChange={setIsUpgradeOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>Enable Infrastructure Provisioning</DialogTitle>
-            <DialogDescription>
-              Add a Provisioning Role ARN to enable automated Terraform deployments for <strong>{activeEnv?.name}</strong>.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="provRole" className="font-semibold text-sm">Provisioning Role ARN</Label>
-              <Input
-                id="provRole"
-                placeholder="arn:aws:iam::123456789012:role/CMP-ProvisioningRole"
-                value={newProvRole}
-                onChange={(e) => setNewProvRole(e.target.value)}
-              />
-              <p className="text-[10px] text-gray-400">
-                This role must have AdministratorAccess (or scoped permissions) and trust our deployment worker.
-              </p>
-            </div>
-          </div>
-          <div className="flex justify-end gap-3">
-            <Button variant="ghost" onClick={() => setIsUpgradeOpen(false)}>Cancel</Button>
-            <Button onClick={handleUpgradeRole} disabled={isUpgrading || !newProvRole}>
-              {isUpgrading ? "Upgrading..." : "Enable Deployments"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
       {isLoadingData ? (
         <div className="flex justify-center py-12">
           <p className="text-gray-500 animate-pulse">Loading latest telemetry...</p>
@@ -241,6 +174,23 @@ export default function DashboardPage() {
           </TabsList>
 
           <TabsContent value="overview" className="space-y-8">
+          {activeEnv && (
+            <>
+              {activeEnv.provisioning_role_arn ? (
+                <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-100 text-green-700 rounded-lg w-fit shadow-sm animate-in fade-in slide-in-from-top-2 duration-500">
+                  <Sparkles className="w-4 h-4 text-green-500" />
+                  <span className="text-xs font-bold uppercase tracking-wider">Fully Managed by Kybern Nexus</span>
+                </div>
+              ) : (
+                <ManagedServicesHandoff 
+                  envId={activeEnv.id} 
+                  externalId={user?.organizationId || ""} 
+                  onSuccess={() => fetchEnvironments(activeEnv.id)} 
+                />
+              )}
+            </>
+          )}
+
           {/* Top Section: FinOps Cards */}
           <div>
             <h2 className="text-xl font-semibold mb-4">Cost Summary</h2>
@@ -331,9 +281,9 @@ export default function DashboardPage() {
                     <p className="text-sm text-gray-500 mb-4 italic">
                       Deployment is locked for this environment. Add a provisioning role to enable Day-2 operations.
                     </p>
-                    <Button variant="outline" onClick={() => setIsUpgradeOpen(true)}>
-                      Configure Provisioning Role
-                    </Button>
+                    <p className="text-sm text-indigo-600 font-medium">
+                      Enable Managed Services in the Overview tab to unlock deployments.
+                    </p>
                   </div>
                 )}
               </CardContent>

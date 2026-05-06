@@ -26,11 +26,17 @@ export default function LoginPage() {
 
     try {
       if (isLoginView) {
-        await login(email, password);
+        const user = await login(email, password);
+        if (user.isPlatformOwner) {
+          router.push("/admin/dashboard");
+        } else {
+          router.push("/dashboard");
+        }
       } else {
         await register(organizationName, email, password);
+        // Assuming register auto-logins and we want to go to standard dashboard for now
+        router.push("/dashboard");
       }
-      router.push("/dashboard");
     } catch (err: any) {
       setError(err.message || "An error occurred");
     } finally {

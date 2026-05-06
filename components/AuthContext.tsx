@@ -8,12 +8,13 @@ interface User {
   email: string;
   organizationId: string;
   organizationName?: string;
+  isPlatformOwner?: boolean;
 }
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
   register: (organizationName: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -44,7 +45,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           id: data.user.id,
           email: data.user.email,
           organizationId: data.organization.id,
-          organizationName: data.organization.name
+          organizationName: data.organization.name,
+          isPlatformOwner: data.organization.is_platform_owner
         };
         
         setUser(userData);
@@ -61,7 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth();
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = async (email: string, password: string): Promise<User> => {
     const data = await fetchApi("/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
@@ -71,11 +73,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       id: data.user?.id,
       email: data.user?.email || email,
       organizationId: data.organization?.id,
-      organizationName: data.organization?.name
+      organizationName: data.organization?.name,
+      isPlatformOwner: data.organization?.is_platform_owner
     };
     
     localStorage.setItem("user", JSON.stringify(userData));
     setUser(userData);
+    return userData;
   };
 
   const register = async (organizationName: string, email: string, password: string) => {
